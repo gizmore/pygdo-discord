@@ -88,3 +88,50 @@ class DiscordEventsTest(unittest.IsolatedAsyncioTestCase):
                     await self.client.on_message(raw)
                 message.platform_identity.assert_called_once_with(7, trusted=expected)
                 message.execute.assert_awaited_once()
+
+    async def test_cached_edit_forwards_changed_text_only(self):
+        before = SimpleNamespace(content='before')
+        after = SimpleNamespace(content='after')
+        with patch.object(DiscordClient, '_handle_message', new_callable=AsyncMock) as handle:
+            await self.client.on_message_edit(before, after)
+            await self.client.on_message_edit(after, after)
+        handle.assert_awaited_once_with(after, include_attachments=False)
+
+    async def test_raw_cached_and_metadata_updates_do_not_duplicate(self):
+        with patch.object(DiscordClient, '_handle_message', new_callable=AsyncMock) as handle:
+            await self.client.on_raw_message_edit(SimpleNamespace(cached_message=object(), data={'content': 'new'}))
+            await self.client.on_raw_message_edit(SimpleNamespace(cached_message=None, data={'embeds': []}))
+        handle.assert_not_awaited()
+
+    async def test_raw_uncached_edit_fetches_and_forwards_only_matching_content(self):
+        message = SimpleNamespace(content='new text')
+        channel = SimpleNamespace(fetch_message=AsyncMock(return_value=message))
+        payload = SimpleNamespace(cached_message=None, data={'content': 'new text'}, channel_id=123, message_id=456)
+        with patch.object(DiscordClient, 'get_channel', return_value=channel), \
+                patch.object(DiscordClient, '_handle_message', new_callable=AsyncMock) as handle:
+            await self.client.on_raw_message_edit(payload)
+            payload.data['content'] = 'stale text'
+            await self.client.on_raw_message_edit(payload)
+        handle.assert_awaited_once_with(message, include_attachments=False)
+        channel.fetch_message.assert_awaited_with(456)
+
+    async def test_edit_uses_normal_identity_and_does_not_redownload_attachments(self):
+        import discord
+        raw = SimpleNamespace(author=SimpleNamespace(id=7, display_name='Alice'),
+                              channel=SimpleNamespace(type=discord.ChannelType.private),
+                              webhook_id=None, attachments=[object()],
+                              content='after', clean_content='after')
+        message = MagicMock()
+        message.env_user.return_value = message
+        message.env_server.return_value = message
+        message.env_channel.return_value = message
+        message.execute = AsyncMock()
+        self.client._connector.gdo_get_dog_user.return_value = None
+        with patch('gdo.discord.connector.DiscordClient.Message', return_value=message), \
+                patch('gdo.discord.connector.DiscordClient.Application.tick'), \
+                patch('gdo.discord.connector.DiscordClient.Logger.debug'), \
+                patch.object(DiscordClient, 'image_notices', new_callable=AsyncMock) as images:
+            await self.client.on_message_edit(SimpleNamespace(content='before'), raw)
+        message.platform_identity.assert_called_once_with(7, trusted=True)
+        message.execute.assert_awaited_once()
+        images.assert_not_awaited()

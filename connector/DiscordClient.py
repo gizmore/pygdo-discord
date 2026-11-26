@@ -120,6 +120,30 @@ class DiscordClient(discord.Client):
             await channel.on_user_joined(user)
 
     async def on_message(self, message):
+        await self._handle_message(message)
+
+    async def on_message_edit(self, before, after):
+        # Embed updates and other metadata changes also produce edit events.
+        if before.content != after.content:
+            await self._handle_message(after, include_attachments=False)
+
+    async def on_raw_message_edit(self, payload):
+        # Cached messages are handled by on_message_edit; do not execute twice.
+        if payload.cached_message is not None or 'content' not in payload.data:
+            return
+        try:
+            channel = self.get_channel(payload.channel_id)
+            if channel is None:
+                channel = await self.fetch_channel(payload.channel_id)
+            message = await channel.fetch_message(payload.message_id)
+            # A newer edit may have arrived while the message was being fetched.
+            if message.content != payload.data['content']:
+                return
+            await self._handle_message(message, include_attachments=False)
+        except discord.DiscordException as error:
+            Logger.warning(f'Discord edited message unavailable: {type(error).__name__}')
+
+    async def _handle_message(self, message, include_attachments=True):
         Application.tick()
         Logger.debug("Incoming message")
         serv = self.get_server()
@@ -141,7 +165,7 @@ class DiscordClient(discord.Client):
             await serv.on_user_joined(user, chan)
             if chan:
                 await chan.on_user_joined(user)
-            notices = await self.image_notices(message.attachments)
+            notices = await self.image_notices(message.attachments) if include_attachments else []
             text = '\n'.join(part for part in (message.clean_content, *notices) if part)
             if not text:
                 return
