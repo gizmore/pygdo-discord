@@ -73,7 +73,7 @@ class DiscordEventsTest(unittest.IsolatedAsyncioTestCase):
         import discord
         for webhook_id, expected in ((None, True), (123, False)):
             with self.subTest(webhook_id=webhook_id):
-                raw = SimpleNamespace(author=SimpleNamespace(id=7, display_name='Alice'),
+                raw = SimpleNamespace(author=SimpleNamespace(id=7, display_name='Alice', bot=False),
                                       channel=SimpleNamespace(type=discord.ChannelType.private),
                                       webhook_id=webhook_id, attachments=[], clean_content='hello')
                 message = MagicMock()
@@ -87,6 +87,7 @@ class DiscordEventsTest(unittest.IsolatedAsyncioTestCase):
                         patch('gdo.discord.connector.DiscordClient.Logger.debug'):
                     await self.client.on_message(raw)
                 message.platform_identity.assert_called_once_with(7, trusted=expected)
+                message.trigger_discovery.assert_called_once_with(expected)
                 message.execute.assert_awaited_once()
 
     async def test_cached_edit_forwards_changed_text_only(self):

@@ -160,17 +160,19 @@ class DiscordClient(discord.Client):
             chan = None
             if message.channel.type != discord.ChannelType.private:
                 chan = serv.get_or_create_channel(str(message.channel.id), message.channel.name)
-            # A message is a reliable presence observation even if Discord's
-            # optional member-intent events are unavailable to this bot.
-            await serv.on_user_joined(user, chan)
-            if chan:
-                await chan.on_user_joined(user)
             notices = await self.image_notices(message.attachments) if include_attachments else []
             text = '\n'.join(part for part in (message.clean_content, *notices) if part)
+            # A normal message is a reliable presence observation even when
+            # Discord's optional member-intent events are unavailable.
+            if not Message.is_trigger_query(text):
+                await serv.on_user_joined(user, chan)
+                if chan:
+                    await chan.on_user_joined(user)
             if not text:
                 return
             msg = Message(text, Mode.render_txt).env_user(user, True).env_server(serv).env_channel(chan)
             # Gateway messages identify the sending Discord account. Webhook
             # messages can impersonate display names and are not user logins.
             msg.platform_identity(message.author.id, trusted=message.webhook_id is None)
+            msg.trigger_discovery(include_attachments and not message.author.bot and message.webhook_id is None)
             await msg.execute()
