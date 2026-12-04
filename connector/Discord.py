@@ -66,7 +66,6 @@ class Discord(Connector):
     async def gdo_send_to_channel(self, message: Message):
         text = message._result
         channel = message._env_channel
-        Logger.debug(f"{channel.render_name()} << {text}")
         sender = message._env_reply_to or message._env_user
         prefix = f'{sender.get_displayname()}: ' if sender and message.wants_sender_prefix() else ''
         text = f"{prefix}{text}"
@@ -78,7 +77,6 @@ class Discord(Connector):
     async def gdo_send_to_user(self, message: Message, notice: bool=False):
         text = message._result
         user = message._env_user
-        Logger.debug(f"{user.render_name()} << {text}")
         usr = user._network_user
         if usr is None:
             try:

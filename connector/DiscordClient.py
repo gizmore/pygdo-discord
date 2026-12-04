@@ -145,7 +145,6 @@ class DiscordClient(discord.Client):
 
     async def _handle_message(self, message, include_attachments=True):
         Application.tick()
-        Logger.debug("Incoming message")
         serv = self.get_server()
         user = await serv.get_or_create_user(str(message.author.id), message.author.display_name)
         # Existing accounts may predate Discord's guild display name or have
@@ -153,7 +152,6 @@ class DiscordClient(discord.Client):
         # writing on every message.
         self.refresh_displayname(user, message.author.display_name)
         user._network_user = message.author
-        Logger.debug(f"{user.render_name()} >> {message.clean_content}")
         # Discord may deliver a message around reconnect before on_ready() has
         # populated the Dog account. A None marker is safe and avoids a race.
         if self._connector.gdo_get_dog_user() != user:
